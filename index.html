@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Upsala desde el satélite: los glaciares argentinos y la reforma de la Ley de Glaciares, con datos satelitales.">
+<link rel="preload" href="fotos/historia-1998-04-21.jpg" as="image" fetchpriority="high">
+<link rel="preload" href="fotos/entorno.jpg" as="image">
+<title>Upsala desde el satélite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Prototipo 5: una sola página. Primero la historia en 3D (Upsala, después el Viedma, y al final el hielo pintado con
+   cuánto bajó); la escena queda fija y el scroll mueve la cámara y el tiempo. v25: al final la cámara sube hasta mirar desde
+   arriba, el relieve se aplana y la foto pasa a un mapa gris, y el hielo perdido avanza año por año (el cubo ya no está).
+   v26: en el mapa, el año lo elige el lector con un deslizador al pie de la pantalla (ya no el scroll), y el sello es más grande.
+   Debajo, el capítulo de la ley. Un solo tema, oscuro. */
+:root {
+  --bg: #05080b;
+  --fg: #eef2f4;
+  --muted: #a3adb4;
+  --velo: rgba(0, 0, 0, 0.62);
+  --accent: #9fd3f2;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--fg); margin: 0; }
+body { font: 16px/1.55 var(--sans); }
+.historia { position: relative; }
+.escena { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; background: var(--bg); }
+#mundo, #plano, #capa { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#mundo[hidden], #plano[hidden] { display: none; }
+#capa { pointer-events: none; }
+.escena::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to top, rgba(0,0,0,0.62) 0, rgba(0,0,0,0) 26%), linear-gradient(to bottom, rgba(0,0,0,0.35) 0, rgba(0,0,0,0) 10%); }
+.sello, .nota-relieve, .norte { z-index: 1; pointer-events: none; }
+.sello { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); font-family: var(--mono); text-shadow: 0 1px 3px rgba(0,0,0,0.9); }
+/* v25: en el mapa del final, arriba del año aparecen la escala de colores y, al lado del año (o arriba, si no entra), cuánto bajó
+   cada glaciar a lo largo de su eje. Invisibles ocupan su lugar igual, así el año no se mueve cuando aparecen */
+.sello::before { content: ""; position: absolute; z-index: -1; inset: -10px -12px -8px; background: rgba(5, 8, 11, 0.74); opacity: var(--fondo, 0); pointer-events: none; }
+.solo-lector { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.sello-fila { display: flex; flex-wrap: wrap-reverse; align-items: flex-start; gap: 6px 18px; }  /* con wrap-reverse, flex-start es abajo: el año queda donde estaba aunque la tabla sea más alta */
+.sello .clave, .sello .tabla { opacity: 0; visibility: hidden; }
+.sello .clave { width: min(20rem, calc(100vw - 32px)); margin-block: 0 12px; font-size: 11px; color: var(--fg); }
+.sello .clave .marcas { margin-top: 2px; }
+.tabla { border-collapse: collapse; margin-bottom: 0.15em; font: 13px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+.tabla th, .tabla td { padding-block: 2px; padding-inline: 14px 0; text-align: right; font-weight: 400; white-space: nowrap; }
+.tabla th:first-child { padding-inline-start: 0; text-align: left; }
+.tabla thead th { padding-block-end: 3px; font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.tabla tbody tr { border-top: 1px solid rgba(238, 242, 244, 0.22); }
+.sello .anio { font: 500 clamp(44px, 9vw, 96px)/0.9 var(--mono); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.sello.rango .anio { font-size: clamp(30px, 5.5vw, 64px); }
+.sello .meta { white-space: pre-line; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg); margin-top: 6px; }
+/* v26: en el mapa, el sello es más grande y, debajo, el deslizador de años; los dos con el mismo ancho (--panel, de libre()), así
+   sus fondos se tocan y se ven como un solo panel. El sello sube para dejarle lugar (mando(), cuando aparece el deslizador) */
+.sello.mapa { min-width: var(--panel, 0px); }
+.sello.mapa .anio { font-size: clamp(44px, 12vw, 54px); }
+.sello.mapa .clave { font-size: 12px; }
+.sello.mapa .tabla { font-size: 13px; }
+@media (min-width: 601px) {
+  .sello.mapa .anio { font-size: clamp(64px, min(9.5vw, 15vh), 160px); }
+  .sello.mapa .clave { width: clamp(22rem, min(30vw, 50vh), 36rem); }
+  .sello.mapa .clave, .sello.mapa .meta, .mando .deslizador { font-size: clamp(12px, min(1vw, 1.65vh), 16px); }  /* .mando: si no, lo pisa el font de .deslizador */
+  .sello.mapa .tabla { font-size: clamp(15px, min(1.35vw, 2.2vh), 22px); }
+  .sello.mapa .tabla thead th { font-size: 0.8em; }
+}
+.mando { position: sticky; bottom: 0; bottom: calc(100dvh - 100svh); height: 0; }  /* al pie de la escena mientras dura la historia (la escena mide
+   100svh: en el celular, con la barra del navegador escondida, la ventana es más alta) y se va con ella */
+.mando:focus-within { z-index: 2; }  /* con el foco, el deslizador queda sobre los textos que pasan */
+.deslizador { position: absolute; z-index: 0; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); width: var(--panel, calc(100% - 32px)); max-width: calc(100% - 32px);
+  font: 12px/1.3 var(--mono); color: var(--fg); text-shadow: 0 1px 3px rgba(0,0,0,0.9); opacity: 0; pointer-events: none; }  /* mando(): se ve en el mapa; con el teclado se llega siempre */
+.sin-mapa .deslizador, .sin-mapa .con-mando { display: none; }  /* si el mapa del final no se puede dibujar */
+.deslizador::before { content: ""; position: absolute; z-index: -1; inset: -10px -12px -8px; background: rgba(5, 8, 11, 0.74); pointer-events: none; }
+.deslizador-rotulo { display: block; color: var(--muted); letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* el centro del botón va de 16 px a 16 px antes del final: ahí también van las marcas de los años */
+.deslizador input { display: block; width: 100%; height: 40px; margin: 0; padding: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.deslizador input:focus { outline: none; }
+.deslizador input:focus-visible { outline: 2px solid transparent; outline-offset: 2px; }  /* invisible, salvo con colores forzados (alto contraste) */
+.deslizador input::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+  background: linear-gradient(to right, var(--fg) calc(16px + (100% - 32px) * var(--f, 0)), rgba(238, 242, 244, 0.28) calc(16px + (100% - 32px) * var(--f, 0))); }
+.deslizador input::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(238, 242, 244, 0.28); }
+.deslizador input::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--fg); }
+.deslizador input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 32px; height: 32px; margin-top: -13px; border-radius: 50%;
+  border: 2px solid var(--bg); background: var(--fg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7.5 5 2.5 10l5 5M12.5 5l5 5-5 5' fill='none' stroke='%2305080b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); cursor: grab; }
+.deslizador input::-moz-range-thumb { box-sizing: border-box; width: 32px; height: 32px; border-radius: 50%;
+  border: 2px solid var(--bg); background: var(--fg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7.5 5 2.5 10l5 5M12.5 5l5 5-5 5' fill='none' stroke='%2305080b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); cursor: grab; }
+.deslizador input:active::-webkit-slider-thumb { cursor: grabbing; }
+.deslizador input:active::-moz-range-thumb { cursor: grabbing; }
+.deslizador input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent), 0 1px 6px rgba(0, 0, 0, 0.8); }
+.deslizador input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent), 0 1px 6px rgba(0, 0, 0, 0.8); }
+.deslizador-marcas { position: relative; height: calc(1.3em + 9px); margin-inline: 16px; font-variant-numeric: tabular-nums; }
+.deslizador-marcas::before { content: ""; position: absolute; top: 0; left: 0; right: -1px; height: 5px;  /* una marca por año */
+  background: repeating-linear-gradient(to right, rgba(238, 242, 244, 0.6) 0 1px, transparent 1px calc((100% - 1px) / 20)); }
+.deslizador-marcas span { position: absolute; top: 9px; transform: translateX(-50%); }
+@media (forced-colors: active) { .deslizador input::-webkit-slider-runnable-track { background: CanvasText; } .deslizador input::-moz-range-track { background: CanvasText; } }
+.nota-relieve { position: absolute; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); max-width: 40vw; font: 12px/1.4 var(--mono); letter-spacing: 0.04em; text-align: right; text-shadow: 0 1px 3px rgba(0,0,0,0.9); }
+.norte { position: absolute; right: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); width: 44px; height: 44px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.9)); }
+.norte svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.norte circle { fill: rgba(0,0,0,0.3); stroke: var(--fg); stroke-width: 1.2; }
+.norte path { fill: var(--fg); }
+.norte text { fill: var(--fg); font: 500 11px var(--mono); }
+.pasos { position: relative; z-index: 1; margin-top: -100vh; margin-top: -100svh; pointer-events: none; }  /* z-index: los textos, sobre el deslizador (v26) */
+.paso { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; padding-inline: 16px; padding-block: 18vh; }
+.paso.vacio { min-height: 30vh; padding-block: 0; }  /* pausas para que pase el tiempo: cortas, así la página no se alarga (eran de 70vh hasta la v13) */
+.paso.cierre { min-height: 100vh; min-height: 100svh; }  /* el último: alto de pantalla, así el mapa se ve entero antes de que la escena se vaya */
+.texto { pointer-events: auto; max-width: 30rem; background: var(--velo); padding-block: 18px; padding-inline: 20px; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+.texto p { margin: 0; text-wrap: pretty; }
+.texto p + p { margin-top: 10px; }
+.texto small { display: block; margin-top: 10px; font: 12px/1.45 var(--mono); color: var(--muted); }
+.texto a { color: var(--accent); }
+.portada .texto { background: rgba(0, 0, 0, 0.5); padding-block: 22px 24px; padding-inline: 24px; }
+h1 { margin: 0; font: 600 clamp(56px, 13vw, 150px)/0.88 var(--sans); letter-spacing: -0.04em; text-wrap: balance; }
+.bajada { font: 500 13px/1.5 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; margin-top: 14px; }
+.leyenda-perdida { margin-block: 14px 12px; font: 12px/1.4 var(--mono); color: var(--muted); }
+.leyenda-perdida canvas { width: 100%; height: 12px; display: block; }
+.leyenda-perdida .marcas { position: relative; height: 1.5em; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.marcas span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.marcas span:first-child { transform: none; }
+.marcas span:last-child { transform: translateX(-100%); }
+.creditos { max-width: 44rem; margin-inline: auto; padding-inline: 16px; padding-block: 8px 64px; font-size: 14px; color: var(--muted); }
+.creditos p { margin: 0 0 10px; text-wrap: pretty; }
+.creditos a { color: var(--accent); }
+.creditos small { display: block; margin-top: 10px; font: 12px/1.45 var(--mono); }
+@media (min-width: 900px) { .paso { padding-inline: 6vw; } }
+/* v26: en el mapa, el texto va arriba, como en el celular: abajo a la izquierda va el panel del sello y el deslizador (libre()) */
+@media (min-width: 601px) { .paso.mapa { align-items: flex-start; padding-block: 12vh 40vh; } }
+@media (min-width: 601px) and (max-height: 480px) { .paso.mapa { padding-block: 12px 40vh; } }  /* celulares apaisados */
+/* celulares apaisados: el panel, como en el celular parado, para que entre en la pantalla */
+@media (min-width: 601px) and (max-height: 480px) {
+  .sello.mapa .anio { font-size: 44px; }
+  .sello.mapa .tabla { font-size: 12px; }
+  .deslizador input { height: 36px; }
+  .sello.mapa .clave { width: 20rem; font-size: 11px; }
+  .sello.mapa .meta, .sello.mapa .clave > div:last-child { display: none; }
+  .mando .deslizador { font-size: 11px; }
+  .deslizador-rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* y el texto del mapa más compacto, con la fuente plegada como en el celular, para que no tape la escala */
+  .paso.mapa .texto { padding-block: 12px; font-size: 15px; }
+  .con-pliegues .paso.mapa .abrir-pliegue { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding-block: 6px; padding-inline: 0; background: none;
+    border: 0; color: var(--muted); font: 12px/1.45 var(--mono); letter-spacing: 0; text-transform: none; cursor: pointer; }
+  .con-pliegues .paso.mapa .abrir-pliegue::after { content: "▾"; }
+  .con-pliegues .paso.mapa .abrir-pliegue[aria-expanded="true"]::after { content: "▴"; }
+  .con-pliegues .paso.mapa .abrir-pliegue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .con-pliegues .paso.mapa small.fuente:not(.abierto) { display: none !important; }
+  .con-pliegues .paso.mapa small.fuente { margin-top: 2px; }
+}
+/* v26, celulares: más lugar para el mapa. Sin la fuente en el sello (está en el texto del cierre y en los créditos), la escala en un
+   renglón y el rótulo del deslizador solo para lectores de pantalla (el texto del paso dice qué hacer con él) */
+@media (max-width: 600px) {
+  .sello.mapa .meta { display: none; }
+  .sello .clave .largo { display: none; }
+  .deslizador-rotulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 359px) { .sello.mapa .clave { font-size: 11px; } .sello.mapa .tabla { font-size: 12px; } }
+/* celulares bajos: tampoco el rótulo de la escala (es el mismo que el del paso del 3D, unos pasos antes), y el panel y el texto del
+   mapa un poco más compactos (con libre(), que deja menos margen entre el texto y el mapa) */
+@media (max-width: 600px) and (max-height: 700px) {
+  .sello.mapa .clave > div:last-child { display: none; }
+  .sello.mapa .tabla { font-size: 12px; }
+  .deslizador { font-size: 11px; }
+  .deslizador input { height: 36px; }
+  .deslizador-marcas { margin-top: -6px; }  /* las marcas, un poco debajo del botón */
+  .sello.mapa .clave { margin-block-end: 6px; }
+  .sello.mapa .tabla th, .sello.mapa .tabla td { padding-block: 1px; }
+  .sello.mapa .tabla thead th { padding-block-end: 2px; }
+  .paso.mapa .texto { padding-block: 12px; }
+}
+@media (max-width: 600px) { .paso { align-items: flex-start; padding-block: 12vh 40vh; } .texto { font-size: 15px; } .tabla { font-size: 12px; } .tabla th, .tabla td { padding-inline-start: 12px; } }
+/* En el celular, para que haya menos texto a la vez, las fuentes de cada paso y el método se pliegan: se abren tocando */
+.abrir-pliegue { display: none; }
+@media (max-width: 600px) {
+  .con-pliegues .abrir-pliegue { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; padding-block: 6px; padding-inline: 0; background: none;
+    border: 0; color: var(--muted); font: 12px/1.45 var(--mono); letter-spacing: 0; text-transform: none; cursor: pointer; }
+  .con-pliegues .abrir-pliegue::after { content: "▾"; }
+  .con-pliegues .abrir-pliegue[aria-expanded="true"]::after { content: "▴"; }
+  .con-pliegues .abrir-pliegue:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .con-pliegues .creditos .abrir-pliegue { font-size: 14px; }
+  .con-pliegues small.fuente:not(.abierto), .con-pliegues .plegable:not(.abierto) { display: none !important; }
+  .con-pliegues small.fuente { margin-top: 2px; }
+}
+@media (max-width: 359px) { .nota-relieve { bottom: calc(90px + env(safe-area-inset-bottom, 0px)); } .sello-fila { column-gap: 12px; } .tabla { font-size: 11px; } .tabla th, .tabla td { padding-inline-start: 10px; } }
+</style>
+<style>[hidden] { display: none !important; } body { margin: 0; }</style>
+</head>
+<body>
+
+<div class="historia">
+  <div class="escena">
+    <canvas id="mundo" aria-hidden="true"></canvas>
+    <canvas id="plano" aria-hidden="true" hidden></canvas>
+    <canvas id="capa" aria-hidden="true"></canvas>
+    <div class="norte" aria-hidden="true"><svg viewBox="-22 -22 44 44"><circle r="14"/><g id="aguja"><path d="M0,-21 L4.5,-14.5 L-4.5,-14.5 Z"/></g><text y="4" text-anchor="middle">N</text></svg></div>
+    <div class="sello" id="sello" aria-hidden="true">
+      <div class="leyenda-perdida clave" id="clave"><canvas id="clave-barra"></canvas><div class="marcas" id="clave-marcas"></div><div>Metros que bajó (−) o subió (+)<span class="largo"> la superficie del hielo</span> desde 2000</div></div>
+      <div class="sello-fila"><div class="anio" id="anio">1998</div>
+        <table class="tabla" id="tabla">
+          <thead><tr><th></th><th>promedio</th><th>máximo</th></tr></thead>
+          <tbody><tr><th>Upsala</th><td id="t-Upsala-m">–</td><td id="t-Upsala-x">–</td></tr><tr><th>Viedma</th><td id="t-Viedma-m">–</td><td id="t-Viedma-x">–</td></tr></tbody>
+        </table>
+      </div>
+      <div class="meta" id="meta">–</div>
+    </div>
+    <div class="nota-relieve" id="nota-relieve" aria-hidden="true">Relieve exagerado ×1,5</div>
+  </div>
+  <div class="pasos" id="pasos">
+    <section class="paso portada"><div class="texto">
+      <h1>Upsala</h1>
+      <div class="bajada">Fotos satelitales sobre el relieve · 1998–2021<br>Bajá para avanzar en el tiempo</div>
+    </div></section>
+    <section class="paso"><div class="texto">
+      <p>El Glaciar Upsala es el más grande del Inventario Nacional de Glaciares: 784,5 km² en 2005, casi cuatro veces la Ciudad de Buenos Aires.</p>
+    </div></section>
+    <section class="paso"><div class="texto">
+      <p>Baja hacia el sur y termina en el Lago Argentino. En el frente, el hielo se quiebra y cae al agua.</p>
+      <p>Así estaba en abril de 1998. Mirá dónde termina el hielo y hasta qué altura llega.</p>
+    </div></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso"><div class="texto">
+      <p>Marzo de 2021. El agua ocupa lo que en 1998 era hielo, y el hielo que queda está más abajo.</p>
+    </div></section>
+    <section class="paso"><div class="texto">
+      <p>El glaciar no solo retrocedió: también se hundió. Entre 2000 y 2020, a lo largo de su eje central, la superficie bajó unos 115 metros en promedio, y hasta unos 285 metros cerca del frente.</p>
+      <small class="fuente">Cambio de elevación: Hugonnet et al. (2021), <a href="https://doi.org/10.1038/s41586-021-03436-z">Nature 592</a>. En la vista 3D, la altura está exagerada 1,5 veces.</small>
+    </div></section>
+    <section class="paso"><div class="texto">
+      <p>Al norte está el Glaciar Viedma, el segundo más grande del inventario: 737 km² en 2005. Baja desde el Campo de Hielo Patagónico Sur hacia el este y termina en el Lago Viedma.</p>
+    </div></section>
+    <section class="paso"><div class="texto">
+      <p>Así estaba su frente en abril de 1998.</p>
+    </div></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso vacio"></section>
+    <section class="paso"><div class="texto">
+      <p>Marzo de 2021. A la vista cambió menos que Upsala, pero también se hundió: entre 2000 y 2020, a lo largo de su eje, la superficie bajó unos 80 metros en promedio, y hasta unos 175 metros cerca del frente.</p>
+    </div></section>
+    <section class="paso"><div class="texto">
+      <p>Así se ve en toda la zona. El color muestra cuánto bajó la superficie del hielo entre 2000 y 2020: cuanto más oscuro, más bajó.</p>
+      <div class="leyenda-perdida" aria-hidden="true">
+        <canvas id="barra-perdida"></canvas>
+        <div class="marcas" id="marcas-perdida"></div>
+        <div>Metros que bajó (−) o subió (+) la superficie del hielo, 2000–2020</div>
+      </div>
+      <p>Las líneas blancas siguen el eje de cada glaciar.</p>
+    </div></section>
+    <section class="paso mapa"><div class="texto">
+      <p>Visto desde arriba, como un mapa: el relieve en gris y el hielo del inventario argentino en color. Abajo, cuánto bajó a lo largo de cada línea blanca, en promedio y donde más bajó (el punto).</p>
+    </div></section>
+    <section class="paso mapa"><div class="texto">
+      <p>Ahora, año por año<span class="con-mando">: mové el botón de abajo hacia la derecha para ir de 2000 a 2020</span>. El cambio se cuenta desde 2000: por eso, en 2000, el hielo se ve blanco.</p>
+    </div></section>
+    <section class="paso mapa"><div class="texto">
+      <p>En toda la zona de estudio, que sigue al norte y al sur de este mapa, el hielo bajó 41 metros en promedio entre 2000 y 2020. A lo largo de sus ejes, Upsala bajó casi tres veces eso, y el Viedma, casi el doble.</p>
+      <div class="solo-lector"><table id="tabla-lector"></table></div>
+      <small class="fuente">Hugonnet et al. (2021) miden el cambio en períodos de cinco años (2000–2005, 2005–2010, 2010–2015 y 2015–2020); los años del medio están interpolados.</small>
+    </div></section>
+    <section class="paso vacio cierre"></section>
+  </div>
+  <div class="mando">
+    <div class="deslizador" id="deslizador">
+      <label class="deslizador-rotulo" for="anio-mapa">Deslizá para elegir el año</label>
+      <input type="range" id="anio-mapa" min="2000" max="2020" step="1" value="2000" aria-valuetext="2000">
+      <div class="deslizador-marcas" aria-hidden="true"><span style="left:0%">2000</span><span style="left:25%">2005</span><span style="left:50%">2010</span><span style="left:75%">2015</span><span style="left:100%">2020</span></div>
+    </div>
+  </div>
+</div>
+
+<style>
+/* Capítulo de la Ley de Glaciares: un mapa fijo (canvas 2D) y pasos de texto encima, como la historia de arriba.
+   Los pasos usan la clase ley-paso, no paso, para no mezclarse con el avance de la historia 3D. */
+.ley { position: relative; background: var(--bg); border-top: 1px solid rgba(238, 242, 244, 0.14); }
+.ley-intro { max-width: 1280px; margin-inline: auto; padding-inline: 16px; padding-block: 56px 8px; }
+.ley-intro h2 { margin: 0; font: 600 clamp(30px, 5vw, 48px)/1.05 var(--sans); letter-spacing: -0.03em; text-wrap: balance; }
+.ley-intro p { margin: 10px 0 0; max-width: 62ch; color: var(--muted); text-wrap: pretty; }
+.ley-escena { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+#ley-mapa { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.ley-pasos { position: relative; margin-top: -100vh; margin-top: -100svh; pointer-events: none; }
+.ley-paso { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; padding-inline: 16px; padding-block: 18vh; }
+.ley-paso.vacio { min-height: 60vh; }
+.ley-chips { display: grid; gap: 6px; margin-top: 12px; font: 13px/1.35 var(--mono); }
+.ley-chips span { display: flex; align-items: center; gap: 8px; }
+.ley-chips i { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.ley-chips b { font-weight: 500; font-variant-numeric: tabular-nums; min-width: 5ch; text-align: right; }
+.ley-tiempo { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.ley-tiempo li { display: grid; grid-template-columns: 3.4em 1fr; gap: 10px; }
+.ley-tiempo b { font: 500 14px/1.55 var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+.ley-tiempo span { min-width: 0; text-wrap: pretty; }
+.ley-tip { position: absolute; z-index: 2; max-width: 16rem; padding-block: 8px; padding-inline: 10px; background: rgba(5, 8, 11, 0.9);
+  border: 1px solid rgba(238, 242, 244, 0.25); font: 12px/1.45 var(--mono); pointer-events: none; }
+.ley-tip strong { display: block; font: 600 14px/1.3 var(--sans); }
+@media (min-width: 900px) { .ley-paso { padding-inline: 6vw; } }
+@media (max-width: 600px) { .ley-paso { align-items: flex-start; padding-block: 12vh 40vh; } }
+/* Último paso: el mismo mapa se puede mover y tocar, como Google Maps. Aparecen los pines de seis lugares; al tocar uno, el mapa vuela
+   hasta él, su foto satelital tapa la pantalla y aparece una ficha en el lugar del texto */
+.ley [hidden] { display: none !important; }
+.ley-escena button, .gm-chips button { font: 500 13px/1 var(--mono); color: var(--fg); background: rgba(5, 8, 11, 0.86);
+  border: 1px solid rgba(238, 242, 244, 0.28); border-radius: 0; padding-block: 9px; padding-inline: 12px; cursor: pointer; }
+.ley-escena button[aria-pressed="true"], .gm-chips button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #05080b; }
+.ley-escena button:focus-visible, .gm-chips button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#ley-mapa.mover { cursor: grab; }
+#ley-mapa.mover:active { cursor: grabbing; }
+/* el texto del último paso se queda quieto mientras se elige un lugar */
+.ley-paso.elegir { min-height: 170vh; align-items: flex-start; padding-block: 45vh 18vh; }  /* el texto entra después de que se fue el del paso anterior */
+.ley-paso.elegir .texto { position: sticky; top: 50%; transform: translateY(-50%); max-height: calc(100vh - 32px); max-height: calc(100svh - 32px); overflow-y: auto; }
+.gm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.gm-chips .grupo { flex-basis: 100%; margin-top: 4px; font: 11px/1.2 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.gm-chips button { padding-block: 8px; padding-inline: 10px; }
+.ley-escena .mas-menos { position: absolute; right: 10px; top: 10px; display: grid; gap: 6px; z-index: 2; }
+.ley-escena .mas-menos button { width: 38px; height: 38px; padding: 0; font-size: 18px; }
+.gm-aviso { position: absolute; z-index: 5; left: 50%; bottom: 24px; transform: translateX(-50%); margin: 0; padding-block: 8px; padding-inline: 12px; max-width: calc(100% - 32px);
+  background: rgba(5, 8, 11, 0.92); border: 1px solid rgba(238, 242, 244, 0.3); font: 12px/1.35 var(--mono); text-align: center; pointer-events: none; }
+@media (pointer: coarse) { .solo-mouse { display: none; } }
+@media (pointer: fine) { .solo-tactil { display: none; } }
+/* la ficha del lugar: en el lugar del texto en pantallas anchas, abajo del mapa en las verticales. No repite la foto: el mapa la
+   muestra hasta el borde de la ficha */
+.gm-ficha { position: absolute; z-index: 3; left: 16px; top: 50%; transform: translateY(-50%); width: 22rem; max-width: calc(100% - 32px); max-height: calc(100% - 32px); overflow-y: auto;
+  background: rgba(9, 13, 17, 0.97); border: 1px solid rgba(238, 242, 244, 0.22); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); }
+@media (min-width: 900px) { .gm-ficha { left: 6vw; } }
+.gm-cerrar { position: absolute; right: 8px; top: 8px; z-index: 1; width: 34px; height: 34px; padding: 0 !important; font-size: 18px !important; }
+.gm-cuerpo { padding-block: 14px; padding-inline: 14px; display: grid; gap: 10px; }
+.gm-cuerpo h4 { margin: 0; padding-right: 38px; font: 600 21px/1.15 var(--sans); text-wrap: balance; }  /* lugar para la cruz */
+.gm-sub { margin: -6px 0 0; font: 13px/1.4 var(--mono); color: var(--muted); }
+.gm-datos { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 4px 12px; margin: 0; font: 13px/1.4 var(--mono); }
+.gm-datos dt { color: var(--muted); }
+.gm-datos dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.gm-extra { margin: 0; font-size: 15px; line-height: 1.5; text-wrap: pretty; }
+.gm-fuente { margin: 0; font: 11px/1.45 var(--mono); color: var(--muted); }
+.gm-fechas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font: 12px/1 var(--mono); color: var(--muted); }
+.gm-fechas button { padding-block: 7px; padding-inline: 9px; font-size: 12px; }
+/* v23: qué le cambia la reforma a cada cuerpo del inventario. En el celular, la explicación va plegada, como las fuentes */
+.gm-ley { display: grid; gap: 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--accent); font-size: 14px; line-height: 1.5; text-wrap: pretty; }
+.gm-ley p { margin: 0; }
+.gm-ley a { color: var(--accent); }
+.gm-porque summary { display: inline-flex; align-items: center; gap: 6px; padding-block: 2px; font: 12px/1.45 var(--mono); color: var(--muted); cursor: pointer; list-style: none; }
+.gm-porque summary::-webkit-details-marker { display: none; }
+.gm-porque summary::after { content: "▾"; }
+.gm-porque[open] summary::after { content: "▴"; }
+.gm-porque summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gm-porque p { margin-top: 4px; }
+.gm-cerca { color: rgb(255, 236, 200); }  /* el mismo color de los cuerpos cerca de un proyecto en el mapa */
+@media (max-aspect-ratio: 6/5) {  /* pantallas verticales: el texto arriba y el mapa abajo, como en los otros pasos */
+  .ley-paso.elegir { padding-block: 16px 40vh; }
+  .ley-paso.elegir .texto { top: 16px; transform: none; max-height: 60vh; max-height: 60svh; }
+  .gm-chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -20px; padding-inline: 20px; scrollbar-width: none; }
+  .gm-chips::-webkit-scrollbar { display: none; }
+  .gm-chips .grupo { display: none; }
+  .gm-chips button { flex: none; }
+  .gm-ficha { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; max-width: none; max-height: 58%; border-inline: 0; border-bottom: 0; }
+}
+/* v24: en el celular, el último paso es una línea corta, los botones de los lugares y «Leer más», que abre los dos párrafos y la ayuda
+   (el botón lo pone el script de los pliegues, al pie de la página), para que el texto no tape medio mapa */
+.gm-corto { display: none; }
+@media (max-width: 600px) {
+  #gm-panel { display: flex; flex-direction: column; }
+  #gm-panel > * { flex-shrink: 0; }  /* con el texto abierto, el panel tiene alto máximo: que no se aplaste la fila de los lugares */
+  #gm-panel .gm-corto { display: block; order: -1; }
+  #gm-panel .gm-chips { order: -1; margin-top: 10px; }
+  #gm-panel .abrir-pliegue { align-self: flex-start; margin-top: 6px; }
+  #gm-panel .plegable { margin-top: 4px; }
+  .con-pliegues #gm-panel .plegable:not(.abierto) ~ small { display: none; }
+}
+/* En el celular, los pasos más largos (.partido) se ven en dos tarjetas, una después de la otra, y el mapa se queda quieto mientras
+   pasa la segunda (anclas() en el script). En pantallas anchas, las dos partes van en la misma tarjeta, como antes */
+.texto .parte + .parte { margin-top: 10px; }
+.texto .parte + .parte > .ley-tiempo:first-child { margin-top: -2px; }  /* entre 2010 y 2011, el mismo espacio que entre los otros años */
+@media (max-width: 600px) {
+  .ley-paso.partido { position: relative; min-height: 188vh; min-height: 188svh; }  /* como dos pasos seguidos: la segunda tarjeta entra cuando la primera ya se leyó */
+  .ley-paso.partido > .texto { display: contents; }
+  .ley-paso.partido .parte { pointer-events: auto; max-width: 30rem; background: var(--velo); padding-block: 18px; padding-inline: 20px;
+    backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  .ley-paso.partido .parte + .parte { position: absolute; left: 16px; right: 16px; top: 100vh; top: calc(12vh + 88svh); margin-top: 0; }
+  .ley-paso.partido .parte + .parte > .ley-tiempo:first-child { margin-top: 0; }
+}
+</style>
+
+<section class="ley" id="ley" aria-labelledby="ley-titulo">
+  <div class="ley-intro">
+    <h2 id="ley-titulo">La ley y los otros glaciares</h2>
+    <p>Upsala, el Viedma y el Perito Moreno están dentro del Parque Nacional Los Glaciares, donde la minería está prohibida desde 1980. La reforma de la Ley de Glaciares de 2026 discute otros glaciares.</p>
+  </div>
+  <div class="ley-escena" id="ley-escena">
+    <canvas id="ley-mapa" aria-label="Mapa de los cuerpos de hielo del Inventario Nacional de Glaciares y de los proyectos mineros; en el último paso se puede mover y elegir uno de seis lugares"></canvas>
+    <div class="ley-tip" id="ley-tip" hidden></div>
+    <div class="mas-menos" id="ex-botones" hidden><button type="button" id="ex-mas" aria-label="Acercar">+</button><button type="button" id="ex-menos" aria-label="Alejar">−</button><button type="button" id="ex-todo" aria-label="Ver todo el país">⤢</button></div>
+    <article class="gm-ficha" id="gm-ficha" aria-live="polite" hidden></article>
+    <p class="gm-aviso" id="gm-aviso" hidden></p>
+  </div>
+  <div class="ley-pasos">
+    <section class="ley-paso"><div class="texto">
+      <p>El Inventario Nacional de Glaciares del IANIGLA registra 16.969 cuerpos de hielo, desde Jujuy hasta las islas del Atlántico Sur. Upsala y el Viedma son dos de ellos.</p>
+    </div></section>
+    <section class="ley-paso"><div class="texto">
+      <p>Casi la mitad no se parecen a un glaciar: 7.754 son glaciares de escombros, hielo cubierto de roca que a simple vista parece una ladera de piedra. La mayoría está en los Andes áridos, de Catamarca a Mendoza.</p>
+      <div class="ley-chips" aria-hidden="true">
+        <span><i style="background: rgb(224, 150, 84)"></i><b>7.754</b> glaciares de escombros</span>
+        <span><i style="background: rgb(159, 211, 242)"></i><b>2.940</b> glaciares descubiertos o cubiertos</span>
+        <span><i style="background: rgb(128, 140, 150)"></i><b>6.275</b> manchones de nieve</span>
+      </div>
+    </div></section>
+    <section class="ley-paso partido"><div class="texto"><div class="parte">
+      <p>La ley se discutió desde el principio.</p>
+      <ol class="ley-tiempo">
+        <li><b>2008</b><span>El Congreso aprueba la primera Ley de Glaciares. La presidenta Cristina Fernández de Kirchner la veta: dice que la prohibición de la minería y otras actividades en esas zonas «resulta excesiva» y que las provincias ya las controlan.</span></li>
+        <li><b>2010</b><span>Se aprueba la Ley 26.639, que protege todos los glaciares y el ambiente periglacial.</span></li>
+      </ol></div><div class="parte"><ol class="ley-tiempo">
+        <li><b>2010</b><span>Días después, la minera Barrick, dueña de la mina Veladero y del proyecto Pascua Lama en San Juan, la cuestiona en la Justicia.</span></li>
+        <li><b>2019</b><span>La Corte Suprema rechaza por unanimidad la demanda de Barrick: no encuentra un caso concreto, y la ley sigue vigente.</span></li>
+      </ol>
+      <small class="fuente">Decreto 1837/2008 (<a href="https://www.argentina.gob.ar/normativa/nacional/decreto-1837-2008-146980/texto">texto</a>); Ley 26.639 (<a href="https://www.argentina.gob.ar/normativa/nacional/ley-26639-174117">ficha</a>); demanda de Barrick (<a href="https://diariodecuyo.com.ar/politica/Glaciares-Otro-freno-a-la-ley-20101109-0128.html">Diario de Cuyo, 9/11/2010</a>); fallo de la Corte del 4/6/2019 (<a href="https://aldiaargentina.microjuris.com/2019/06/24/la-corte-rechazo-el-planteo-de-las-mineras-y-de-la-provincia-de-san-juan-contra-la-ley-de-glaciares-por-inexistencia-de-caso-judicial/">Microjuris</a>; <a href="https://www.diariodecuyo.com.ar/noticias/ley-de-glaciares-la-corte-suprema-fallo-en-contra-de-la-actividad-minera-argentina-287676.html">Diario de Cuyo</a>).</small></div>
+    </div></section>
+    <section class="ley-paso"><div class="texto">
+      <p>En abril de 2026, la Ley 27.804 cambió quién decide. Todo lo inventariado sigue protegido hasta que la autoridad de cada provincia (o Parques Nacionales, en sus áreas) verifique, con estudios, que no cumple funciones hídricas. Si lo comprueba, sale del inventario.</p>
+      <p>Hasta hoy no salió ninguno, y hay amparos sin resolver en la Justicia federal.</p>
+      <small class="fuente">Ley 27.804, arts. 3 a 5 y 7 (<a href="https://www.argentina.gob.ar/normativa/nacional/norma-425121/texto">texto</a>). Estado judicial al 12/10/2026.</small>
+    </div></section>
+    <section class="ley-paso"><div class="texto">
+      <p>La cartera oficial de proyectos mineros tiene 235 proyectos metalíferos y de litio. En la cordillera de San Juan, varios están entre glaciares.</p>
+      <small>Triángulos: proyectos de la cartera del SIACAM (Secretaría de Minería). Tocá uno para ver cuál es.</small>
+    </div></section>
+    <section class="ley-paso partido"><div class="texto"><div class="parte">
+      <p>340 cuerpos de hielo quedan a menos de 5 km de un proyecto, y ocho de cada diez son glaciares de escombros. Más de dos tercios, 232, están en San Juan.</p>
+      </div><div class="parte"><p>El que más tiene cerca es El Pachón: 43. Junto con Los Azules y Altar, es uno de los proyectos de cobre que la cámara minera nombró como beneficiados por la reforma.</p>
+      <small class="fuente">Cruce propio con la cartera del SIACAM bajada el 12/10/2026: distancia entre puntos. Un proyecto ocupa más que su punto, y un glaciar también.</small></div>
+    </div></section>
+    <section class="ley-paso partido"><div class="texto"><div class="parte">
+      <p>Un caso: el GE110, un glaciar de escombros de unas 11 hectáreas a 4.670 metros de altura, en Iglesia, San Juan. Está en la zona del proyecto de cobre Vicuña. Según la presentación judicial de las organizaciones, ahí se prevé un tajo a cielo abierto de unas 259 hectáreas.</p>
+      </div><div class="parte"><p>Entró al inventario en 2022, después de que la asamblea Jáchal No Se Toca avisara que faltaba. En junio de 2026, Greenpeace, FARN y la Asociación Argentina de Abogados/as Ambientalistas pidieron a la Justicia que no lo saquen del inventario. Todavía no hay respuesta.</p>
+      <small class="fuente">Resolución 514/2022 (<a href="https://www.marval.com/archive/a_newsletters/Nacion-ResolucionMADS514-2022.pdf">texto</a>); pedido de cautelar del 23/6/2026 (<a href="https://farn.org.ar/justicia-freno-proyecto-minero-sobre-glaciar/">FARN</a>); sin respuesta al 10/10/2026 (<a href="https://econews.global/demanda-ley-glaciares-sin-respuesta-judicial">Econews</a>). Las coordenadas publicadas del GE110 caen dentro del contorno rojo del inventario (a 52 m de su punto): que sea el mismo cuerpo es una deducción nuestra.</small></div>
+    </div></section>
+    <section class="ley-paso partido"><div class="texto"><div class="parte">
+      <p>Otro caso: El Pachón, el proyecto de cobre de Glencore en Calingasta. En la zona de impacto del proyecto hay un glaciar de escombros que la empresa pidió sacar del inventario.</p>
+      </div><div class="parte"><p>En diciembre de 2022, un consejo provincial pidió sacarlo del inventario de San Juan, con un estudio de la Universidad Nacional de San Juan que dice que no aportó agua a la cuenca en al menos 3.765 años. En febrero de 2023, la provincia confirmó que ya no estaba en su inventario. En el inventario nacional sigue estando. El geólogo Juan Pablo Milana, del CONICET, sostiene que al perforar apareció hielo y que sí cumple un rol en el agua.</p>
+      <small class="fuente">Dictamen provincial y estudio de la UNSJ (<a href="https://www.diariodecuyo.com.ar/politica/Glaciar-de-escombros-en-El-Pachon-con-poca-agua-y-no-apta-para-consumo-20221209-0112.html">Diario de Cuyo, 9/12/2022</a>; <a href="https://www.diariodecuyo.com.ar/politica/Pachon-quitan-glaciar-de-inventario-local-y-buscan-lo-mismo-en-Nacion-20230202-0084.html">2/2/2023</a>); sigue en el inventario nacional (<a href="https://www.tiempodesanjuan.com/mineria/el-pachon-los-dos-factores-que-demoraran-el-inicio-de-la-mina-de-cobre-en-san-juan_1787592414">Tiempo de San Juan, 24/8/2026</a>); Milana (<a href="https://www.tiempodesanjuan.com/economia/un-geologo-reabre-la-polemica-la-cordillera-asegura-que-pachon-hay-un-glaciar-que-sirve-n425588/amp">Tiempo de San Juan, 17/3/2026</a>). No se publicó cuál de los cuerpos del mapa es.</small></div>
+    </div></section>
+    <section class="ley-paso"><div class="texto">
+      <p>¿Por qué importa? En el río Mendoza, los glaciares aportan cerca del 18% del agua en un año promedio, y llegan a más del 40% en algunos años con muy poca nieve, según un modelo del IANIGLA.</p>
+      <p>Cuánta agua aportan los glaciares de escombros está en discusión entre científicos.</p>
+      <small class="fuente">Toum, Villalba y Masiokas (2025), <a href="https://doi.org/10.1002/hyp.70132">Hydrological Processes</a>.</small>
+    </div></section>
+    <section class="ley-paso elegir" id="glaciares"><div class="texto" id="gm-panel">
+      <p class="gm-corto">Elegí un lugar o tocá un cuerpo de hielo.</p>
+      <div class="plegable" data-rotulo="Leer más">
+      <p>La reforma no dice todavía qué glaciares pierden protección: eso depende de estudios provinciales que aún no se conocen.</p>
+      <p>Elegí uno de estos seis lugares para verlo de cerca, con su foto satelital. Cuatro están junto a proyectos mineros; los otros dos, lejos de cualquiera, sirven para comparar.</p>
+      </div>
+      <div class="gm-chips" id="gm-chips" role="group" aria-label="Lugares para elegir"></div>
+      <small><span class="solo-mouse">También podés tocar un pin o cualquier cuerpo de hielo del mapa. Arrastrá para moverte; para acercarte, usá los botones o Ctrl y la rueda.</span><span class="solo-tactil">También podés tocar un pin o cualquier cuerpo de hielo del mapa; con dos dedos lo acercás.</span> Fotos: Sentinel-2 L2A (ESA, Copernicus).</small>
+    </div></section>
+  </div>
+</section>
+
+
+
+
+<footer class="creditos">
+  <div class="plegable" data-rotulo="Fuentes y método">
+  <p>Fotos: imágenes Landsat 5 y Landsat 8 cortesía del U.S. Geological Survey (dominio público), del archivo público Landsat de Google Cloud. Cada foto une dos escenas vecinas del mismo día (recorrido 231, filas 94 y 95). Se convirtieron a reflectancia en el tope de la atmósfera y se les aplicó el mismo ajuste de color a todas. Landsat 5 satura sobre la nieve; en los píxeles más claros el color se llevó hacia el blanco. Para el 12 de febrero de 2008 no hay escena de la fila 94: el norte de esa foto, donde está el Viedma, y la esquina noreste se completaron con la del 22 de febrero de 2006. La foto del 20 de febrero de 2011 (Landsat 5) se muestra solo en el Viedma: frente a Upsala, ese día el lago aparece cubierto de blanco, probablemente por témpanos, y se confunde con el glaciar. Algunas fotos tienen nubes sobre los cerros: son las manchas blancas difusas.</p>
+  <p>Alrededores: en la vista 3D, para dar contexto, más allá de la zona de estudio se ve una sola foto, del 3 de marzo de 2021 (Landsat 8; en los extremos oeste y este se completó con escenas vecinas del 31 de marzo de 2017 y del 6 de febrero de 2020, con el color ajustado), sobre el mismo modelo de elevación con menos detalle. No cambia entre años. Para que no se vea una costura, en los últimos 6 km de la zona de estudio la foto de cada año se funde de a poco con esta, y el cambio de altura del hielo y sus colores se van apagando. Los cambios que muestra la página son solo los de la zona de estudio, y en esa franja aparecen atenuados. La bruma hacia el horizonte es un efecto visual.</p>
+  <p>Relieve: modelo de elevación Copernicus GLO-30, relevado entre 2011 y 2015. La superficie del hielo en la fecha de cada foto se calculó sumándole el cambio de elevación de Hugonnet et al. (2021, Nature 592; <a href="https://doi.org/10.6096/13">datos</a> bajo licencia <a href="https://creativecommons.org/licenses/by/4.0/deed.es">CC BY 4.0</a>, remuestreados y suavizados para esta página), solo dentro de los contornos de glaciares del Inventario Nacional de Glaciares (IANIGLA), trazados sobre imágenes de febrero de 2005. Esas mediciones van de 2000 a 2020: la foto de 1998 usa la superficie de 2000 y la de 2021, la de 2020. Los colores del final son ese mismo cambio, acumulado desde 2000; Hugonnet et al. lo dan en períodos de cinco años y los años del medio se interpolaron en línea recta. En la vista 3D, la altura está exagerada 1,5 veces.</p>
+  <p>Mapa del final: el relieve gris es un sombreado del mismo modelo de elevación, iluminado desde el noroeste, como si se lo mirara desde arriba sin exagerar la altura, y el agua (azul oscuro) es donde ese modelo es plano. En la vista 3D, el gris es más claro donde la foto del 3 de marzo de 2021 muestra nieve o hielo (el hielo del lado chileno no está en el inventario argentino y no tiene color), y fuera de la zona de estudio, más oscuro, la página no muestra el cambio del hielo.</p>
+  <p>Ejes: líneas trazadas a mano sobre el centro de cada lengua, sobre la foto del 3 de marzo de 2021. Los promedios y máximos de los textos y del mapa son a lo largo de esas líneas, cada 150 m, dentro del hielo de 2005: el cambio de Hugonnet et al. remuestreado a unos 200 m y suavizado a lo largo de cada línea con una mediana móvil de cerca de 1 km. El promedio de toda la zona abarca todo el hielo del inventario que entra en las fotos.</p>
+  <p>Mapa de la ley: cuerpos de hielo del Inventario Nacional de Glaciares (IANIGLA), un punto por cuerpo. Se cuenta como glaciar de escombros todo cuerpo con alguna parte de glaciar de escombros activo o inactivo; si no, como glaciar si tiene partes descubiertas o cubiertas; si no, como manchón de nieve. Proyectos mineros: Cartera de Proyectos Mineros Metalíferos y Litio del SIACAM, Secretaría de Minería de la Nación (<a href="https://datos.gob.ar/dataset/cartera-de-proyectos-mineros-en-argentina-del-siacam">datos.gob.ar</a>, CC BY 4.0), bajada el 12 de octubre de 2026. Las distancias se miden entre el punto de cada proyecto y el de cada cuerpo de hielo. Contornos: Natural Earth (dominio público), simplificados.</p>
+  <p>Áreas: Inventario Nacional de Glaciares (IANIGLA), medidas sobre una imagen ASTER del 20 de febrero de 2005 (Upsala 784,5 km²; Viedma 737,0 km²). Ciudad de Buenos Aires: unos 200 km².</p>
+  </div>
+  <small>Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.</small>
+  <small>Prototipo. El diseño final lo define el autor.</small>
+</footer>
+<script>
+(() => {  // en el celular, cada pliegue (las fuentes de un paso, el método) se abre con un botón que va antes
+  let n = 0;
+  for (const el of document.querySelectorAll("small.fuente, .plegable")) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "abrir-pliegue"; b.textContent = el.dataset.rotulo || "Fuentes";
+    if (!el.id) el.id = "pliegue-" + ++n;
+    b.setAttribute("aria-controls", el.id); b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", () => { const abrir = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", String(abrir)); el.classList.toggle("abierto", abrir); });
+    el.before(b);
+  }
+  document.documentElement.classList.add("con-pliegues");
+})();
+</script>
+<script defer src="js/historia.js" fetchpriority="high"></script>
+<script defer src="js/ley.js" fetchpriority="low"></script>
+</body>
+</html>
